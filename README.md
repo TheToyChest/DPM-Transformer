@@ -1,46 +1,63 @@
-# 🧸 DPM-Transformer: Look Mom, No Softmax!
+# DPM-Transformer: Look Mom, No Softmax! (v2)
 
-**A 25M parameter causal language model utilizing Decoupled Polynomial Mapping (DPM) and true mathematical sparsity.**
+Official implementation for **Look Mom, No Softmax! Decoupled Polynomial Mapping (DPM) in a Softmax-Free Attention-Based Transformer** (*The Toy Chest Technical Report*, v2).
 
-This repository contains the model architecture and training scripts for a 15-layer DPM language model transformer. This architecture removes standard exponential Softmax in both self-attention and loss computation, replacing it with DPM: a ReLU activation paired with a learned multi-term polynomial expansion.
+* **Paper (Zenodo v2):** 10.5281/zenodo.25509764 (https://doi.org/10.5281/zenodo.25509764)
 
-> **Abstract:** Decoupled Polynomial Mapping (DPM) replaces standard exponential Softmax operations in self-attention and loss computation in a language model transformer. DPM implements a learnable multi-term polynomial, $a \cdot r^2 + b \cdot r^z$ (where $r$ represents the rectified attention scores). By optimizing the coefficients $a$, $b$, and $z$ during training, DPM enables layer-specific learned activation curves. *(Note: Benchmarks and pre-trained weights for the 25M-parameter DPM transformer are currently being re-evaluated following a causal masking fix.)*
+## Abstract
+Decoupled Polynomial Mapping (DPM) replaces the exponential Softmax operator across both self-attention and output vocabulary projection in autoregressive language Transformers, eliminating exponentials in self-attention and output projection from the forward pass. DPM applies a learnable dual-term polynomial, $a(r+\epsilon)^p + b(r+\epsilon)^z$ (with $s = r^2 + \epsilon$ and overflow-safe maximum-rescaled evaluation $s_{\max}$), allowing each layer and the output head to adapt activation scaling and steepness during training.
 
----
+Evaluated end-to-end within a Pre-LN, SwiGLU, RoPE, QK-Norm Transformer on 1.05B tokens of OpenWebText, DPM outperforms matched Softmax baselines across 15L (24.9M, 3 seeds), 45L (49.0M, 3 seeds), and 12L Wide (64.3M, $12L \times 512d$), achieving 3.4280 validation loss (30.81 PPL), 37.89% next-token accuracy, and 70.55 zero-shot WikiText-103 perplexity (-6.5% vs. 75.43) at the 64.3M scale.
 
-## 📊 Empirical Proof: The Pareto Frontier
-To provide an objective comparison, **Next-Token Accuracy** and **WikiText-103 Zero-Shot Generalization** are used as benchmarks to compare model performance.
+## Architecture Specifications (v2)
+* **Backbone:** Pre-LN (RMSNorm), SwiGLU FFN, RoPE, QK-Norm
+* **Context Window & Vocab:** 512 tokens; GPT-2 BPE ($V = 50,257$)
+* **Self-Attention (DPA):** Dual-term polynomial on $s = r^2$ ($\epsilon = 0$, fixed effective $ar^4 + br^{12}$, causal mask before normalization)
+* **Output Head (DPL):** Dual-term polynomial on $s = r^2 + \epsilon$ ($\epsilon = 10^{-6}$, fixed effective $ar^4 + br^{16}$, maximum-rescaled evaluation)
+* **Training Data:** 1.05B tokens of OpenWebText (20M-token validation split), AdamW, pure NLL
 
-| Model Config | Seed | Batch Size | OWT Val Loss | OWT Next-Token Acc | Wiki-103 Perplexity | Wiki-103 Zero-Shot Acc | HellaSwag |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Softmax Baseline** | 105 | 16 | 4.04 | 30.88% | 179.38 | 23.47% | 25.52% |
-| **DPM** | *TBD* | 16 | *In progress* | *In progress* | *In progress* | *In progress* | *In progress* |
+## Key Results (OpenWebText, 1.05B Tokens)
 
----
+### Scaling Summary (Table 1)
+| Scale | Model | Params | Val Loss ↓ | Val PPL ↓ | Anisotropy ↓ |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| $15L \times 256d$ (3 seeds) | Pre-LN Softmax | 24.9M | $3.6770 \pm 0.0065$ | 39.53 | $0.522 \pm 0.011$ |
+| $15L \times 256d$ (3 seeds) | **DPM (End-to-End)** | 24.9M | **$3.6653 \pm 0.0065$** | **39.07** | **$0.505 \pm 0.013$** |
+| $45L \times 256d$ (3 seeds) | Pre-LN Softmax | 49.0M | $3.5199 \pm 0.0053$ | 33.78 | $0.529 \pm 0.006$ |
+| $45L \times 256d$ (3 seeds) | **DPM (End-to-End)** | 49.0M | **$3.5012 \pm 0.0114$** | **33.16** | **$0.506 \pm 0.006$** |
+| $12L \times 512d$ (Seed 999) | Pre-LN Softmax ($\text{DO}=0.1$) | 64.3M | 3.5013 | 33.16 | 0.468 |
+| $12L \times 512d$ (Seed 999) | Pre-LN Softmax ($\text{DO}=0.0$) | 64.3M | 3.4574 | 31.73 | 0.477 |
+| $12L \times 512d$ (Seed 999) | **DPM (End-to-End)** | 64.3M | **3.4280** | **30.81** | 0.482 |
 
-## 🏗️ Architecture Specifications
+### 45L $2 \times 2$ Operator Ablation (Seed 999, Table 2)
+| Self-Attention | Output Head | Val Loss ↓ | Val PPL ↓ | Anisotropy ↓ |
+| :--- | :--- | :---: | :---: | :---: |
+| Softmax | Softmax | 3.5214 | 33.83 | 0.534 |
+| DPM | Softmax | 3.5597 | 35.15 | 0.500 |
+| Softmax | DPM | 3.5155 | 33.63 | 0.500 |
+| **DPM** | **DPM** | **3.5123** | **33.53** | 0.509 |
 
-- **Topology:** 15 Layers, 4 Attention Heads
-- **Dimensionality:** 256 Embedding Dim, 1024 FFN Dim
-- **Context Window:** 512 Tokens
-- **Positional Embeddings:** RoPE (Rotary Position Embedding)
-- **Normalization:** RMSNorm (Post-Norm Configuration + Q/K Normalization)
-- **Attention Activation:** ReLU and learned polynomial expansion (DPM)
-- **Parameter Count:** 25 Million
-- **Training Data:** 1 Epoch on OpenWebText
+### 64.3M Diagnostics: OWT Acc, WikiText-103 Zero-Shot & HellaSwag (Seed 999, Table 3)
+| Metric | Pre-LN Softmax ($\text{DO}=0.0$) | DPM | Delta |
+| :--- | :---: | :---: | :---: |
+| OWT Next-Token Accuracy (%) ↑ | 37.74 | **37.89** | +0.15 |
+| WikiText-103 Zero-Shot NLL ↓ | 4.3233 | **4.2563** | -0.0670 |
+| WikiText-103 Zero-Shot PPL ↓ | 75.43 | **70.55** | -4.88 (-6.5%) |
+| WikiText-103 Zero-Shot Acc (%) ↑ | **31.05** | 30.83 | -0.22 |
+| HellaSwag Zero-Shot Acc (%) ↑ | 25.71 | **25.88** | +0.17 |
 
----
+## Setup & Reproduction
 
-## 📂 Repository Contents
+```bash
+pip install -r requirements.txt
+python prepare_data.py --out_dir ./data
+python train.py --scale 12l_wide --attn dpm --loss dpm --seed 999
+```
 
-- [`wikitext103_ablation/`](./wikitext103_ablation/): Complete PyTorch training scripts (`prepare_data.py`, `train.py`, `train_baseline.py`) and instructions to reproduce the 24.7M-parameter WikiText-103 weight-decay ablation and baseline comparisons.
-## 📜 License
+
+## License
 
 **Commercial and Non-Commercial Research & Development License**  
-Copyright (c), 2026, Anthony Luke Simon. All rights reserved.
-
-* #LICENSE
-Commercial and Non-Commercial Research & Development License
 Copyright (c), 2026, Anthony Luke Simon. All rights reserved.
 
 You are free to use the software to engage in all forms of Research and Development, commercial and non-commercial, including for academic and non-profit purposes and internal commercial purposes ("Purposes"). Purposes does not include commercial exploitation. Licensor hereby grants to the Licensee a worldwide, non-exclusive, non-transferable, royalty-free, revocable license to reproduce, modify, create derivative works from, and use the Software for the Purposes.  No other purposes are permitted.  To the extent patent rights exist or are obtained, no patent rights are granted beyond the Purposes.
