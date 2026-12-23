@@ -1,0 +1,40 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.mypy_cache/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Datasets & binary token files
+data/
+*.bin
+*.npy
+*.npz
+
+# Model checkpoints & weights
+SavedModels/
+Colab_SavedModels/
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+
+# Training logs & CSV telemetry
+*.csv
+*RunLog*.txt
+logs/
+wandb/
+
+# Jupyter / Colab / IDE / OS clutter
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
